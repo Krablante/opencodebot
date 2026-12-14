@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from "node:util"
 
+export const astraModelID = "gpt-6.3-astra"
+export const astraVariants = ["medium", "high", "xhigh"]
+export const astraDefaultVariant = "high"
+const astraProfileVariants = { gpt6: astraDefaultVariant, gpt6m: "medium", gpt6x: "xhigh" }
+
 const defaultPromptProfiles = {
   d4flash: {
     agent: "build",
@@ -9,6 +14,8 @@ const defaultPromptProfiles = {
   solm: solProfile("medium"),
   sol: solProfile("high"),
   solx: solProfile("xhigh"),
+  ...Object.fromEntries(Object.entries(astraProfileVariants).map(([name, variant]) =>
+    [name, openaiProfile(astraModelID, variant, "builtin:codex_gpt_6_3_astra")])),
 }
 
 function solProfile(variant) {
@@ -62,6 +69,23 @@ export function upgradeBuiltInPromptProfiles(profiles) {
 
 export function importFormerPromptProfiles() {
   return upgradeBuiltInPromptProfiles(structuredClone(formerPromptProfiles))
+}
+
+export function upgradeAstraPromptProfiles({ profiles, deletedProfiles }, seeds) {
+  for (const [name, variant] of Object.entries(astraProfileVariants)) {
+    const profile = seeds[name] ?? defaultPromptProfiles[name]
+    const replacement = isDeepStrictEqual(profile.model, defaultPromptProfiles[name].model) ? profile : defaultPromptProfiles[name]
+    for (const collection of [profiles, deletedProfiles]) {
+      const saved = collection[name]
+      const former = ["gpt-6-astra", "gpt-6.2-astra"].some((modelID) => {
+        const system = modelID === "gpt-6-astra" ? "codex_gpt_6_astra" : "codex_gpt_6_2_astra"
+        return isDeepStrictEqual(saved, openaiProfile(modelID, variant, system))
+          || isDeepStrictEqual(saved, openaiProfile(modelID, variant, `builtin:${system}`))
+      })
+      if (former) collection[name] = structuredClone(replacement)
+    }
+    if (!Object.hasOwn(profiles, name) && !Object.hasOwn(deletedProfiles, name)) profiles[name] = structuredClone(profile)
+  }
 }
 
 export function normalizePromptProfiles(value = {}) {

@@ -2,7 +2,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { withRequestTimeout } from "./request-timeout.mjs"
 import { randomBytes } from "node:crypto"
-import { importFormerPromptProfiles, upgradeBuiltInPromptProfiles } from "./config/prompt-profiles.mjs"
+import { importFormerPromptProfiles, upgradeAstraPromptProfiles, upgradeBuiltInPromptProfiles } from "./config/prompt-profiles.mjs"
 
 // Telegram owns preferences after the one-time import. Configuration stays an installation seed.
 export class UserSettings {
@@ -20,17 +20,21 @@ export class UserSettings {
       const profiles = { ...(existing ? importFormerPromptProfiles() : {}), ...this.config.promptProfiles }
       const defaultName = Object.entries(profiles).find(([, p]) => JSON.stringify(p.model) === JSON.stringify(this.config.defaultPrompt.model))?.[0]
       await this.state.update((data) => {
-        data.preferences = { version: 2, profiles, deletedProfiles: {}, defaultProfile: defaultName || (existing ? null : "sol"), defaultLaunch: structuredClone(this.config.defaultPrompt), recentProfiles: [] }
+        data.preferences = { version: 3, profiles, deletedProfiles: {}, defaultProfile: defaultName || (existing ? null : "sol"), defaultLaunch: structuredClone(this.config.defaultPrompt), recentProfiles: [] }
+        upgradeAstraPromptProfiles(data.preferences, this.config.promptProfiles)
         for (const binding of data.bindings || []) {
           if (binding.promptProfileName && !binding.promptProfile) binding.promptProfile = structuredClone(profiles[binding.promptProfileName] || { agent: binding.agent, model: binding.model })
         }
       })
-    } else if (this.data.version === 1) {
+    } else if (this.data.version === 1 || this.data.version === 2) {
       await this.state.update((data) => {
         const preferences = data.preferences
-        upgradeBuiltInPromptProfiles(preferences.profiles)
-        upgradeBuiltInPromptProfiles(preferences.deletedProfiles)
-        preferences.version = 2
+        if (preferences.version === 1) {
+          upgradeBuiltInPromptProfiles(preferences.profiles)
+          upgradeBuiltInPromptProfiles(preferences.deletedProfiles)
+        }
+        upgradeAstraPromptProfiles(preferences, this.config.promptProfiles)
+        preferences.version = 3
       })
     }
     this.apply()

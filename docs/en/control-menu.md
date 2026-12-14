@@ -50,7 +50,7 @@ After creation, the Topic ready card keeps its Open topic and Close buttons and 
 
 ## Profiles and model catalog
 
-Profiles can be created, copied, renamed, edited, set as default, deleted and restored from Telegram. A new installation starts with `sol`, `solm`, `solx` and `d4flash`. Existing installations import their former built-ins and explicit configuration once into the same editable collection. Deleted profiles do not reappear after restart or update.
+Profiles can be created, copied, renamed, edited, set as default, deleted and restored from Telegram. [Launch presets](config-runtime.md#prompt-profiles) include GPT-6.3 Astra at `high` (`gpt6`), `medium` (`gpt6m`) and `xhigh` (`gpt6x`). Selecting Astra in the profile editor preselects `high` when the server offers it. Deleted profiles stay in the archive until restored.
 
 The catalog comes from the selected server's `/opencodez/library`. It includes provider/family grouping, names, IDs and supported reasoning variants. Rich tables contain selection buttons. Large catalogs load collapsed families with Search and Expand all controls; bounded pages respect Telegram's text and block limits. Search accepts a name, ID, provider or family. The bot caches catalog metadata for one minute and coalesces concurrent reads. It never scans the workspace, runs a browser renderer, or polls model providers continuously.
 

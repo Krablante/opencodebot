@@ -5,6 +5,7 @@ import { escapeHtml, telegramMessageLink, topicId } from "./telegram.mjs"
 import { buttonRows, menuTable, richButton, localText } from "./menu-format.mjs"
 import { logErrorEvent, logInfo } from "./logger.mjs"
 import { randomTopicTitle } from "./topic-titles.mjs"
+import { astraModelID, astraVariants, astraDefaultVariant } from "./config/prompt-profiles.mjs"
 
 const INPUT_TTL = 15 * 60_000
 const CREATED_CARD_TTL = 2 * 60_000
@@ -13,6 +14,11 @@ const MODELS_PER_PAGE = 100
 
 function inputKey(draft) {
   return `${draft.chatId}:${draft.userId}`
+}
+
+function astraReasoning(model) {
+  if (model?.providerID !== "openai" || (model.id !== astraModelID && model.id !== `${astraModelID}-fast`)) return []
+  return astraVariants.filter((variant) => model.variants?.includes(variant))
 }
 
 // Short-lived, actor-owned drafts. Saved profiles and launch snapshots belong to UserSettings/StateStore.
@@ -238,6 +244,7 @@ export class LaunchMenu {
       const model = d.visibleModels?.[Number(arg)]
       if (!model) throw new Error("Model is unavailable")
       d.profile.model = { providerID: model.providerID, modelID: model.id }
+      if (astraReasoning(model).includes(astraDefaultVariant)) d.profile.model.variant = astraDefaultVariant
       d.chosenModel = model; d.page = "variants"; return
     }
     if (verb === "variants") {
@@ -325,6 +332,7 @@ export class LaunchMenu {
       const catalog = await this.settings.catalog(d.serverID, d.directory)
       const model = catalog.models.find((m) => m.id === saved.model.modelID && m.providerID === saved.model.providerID)
       if (!model) throw new Error(this.text("Этой модели нет на выбранном сервере. Выбери другой профиль или сервер.", "This model is unavailable on the selected server. Choose another profile or server."))
+      if (!d.launchProfile.model.variant && astraReasoning(model).includes(astraDefaultVariant)) d.launchProfile.model.variant = astraDefaultVariant
       if (!model.variants?.length) d.launchReasoning = this.text("Не применяется", "Not applicable")
       else {
         d.launchReasoning = d.launchProfile.model.variant || this.text("Выбери уровень", "Choose a level")
@@ -487,14 +495,29 @@ export class LaunchMenu {
       body += buttonRows([[b(this.text("Поиск", "Search"), "search"), b(this.text("Обновить", "Refresh"), "refresh")]])
       const groups = new Map()
       d.visibleModels.forEach((m, i) => { const key = `${m.providerName || m.providerID} · ${m.family || this.text("Другие", "Other")}`; if (!groups.has(key)) groups.set(key, []); groups.get(key).push([m, i]) })
-      for (const [group, entries] of groups) body += `<details${query || d.expandAll || models.length <= 12 ? " open" : ""}><summary>${escapeHtml(group)} · ${entries.length}</summary>` + menuTable(entries.map(([m, i]) => [richButton(b(m.name || m.id, `model:${i}`, "link")), `<code>${escapeHtml(m.id)}</code><br>${escapeHtml(m.variants?.join(" · ") || "default")}`]), [this.text("Модель", "Model"), "ID · reasoning"]) + "</details>"
+      for (const [group, entries] of groups) body += `<details${query || d.expandAll || models.length <= 12 ? " open" : ""}><summary>${escapeHtml(group)} · ${entries.length}</summary>` + menuTable(entries.map(([m, i]) => {
+        const preferred = astraReasoning(m)
+        return [richButton(b(m.name || m.id, `model:${i}`, "link")), `<code>${escapeHtml(m.id)}</code><br>${escapeHtml((preferred.length ? preferred : m.variants)?.join(" · ") || "default")}`]
+      }), [this.text("Модель", "Model"), "ID · reasoning"]) + "</details>"
       body += `<footer>${this.text("Каталог подключённых провайдеров. Доступ может зависеть от тарифа и квоты аккаунта.", "Connected-provider catalog. Access may depend on your account plan and quota.")}</footer>`
       rows = [...(models.length > 12 ? [[b(d.expandAll ? this.text("Свернуть семейства", "Collapse families") : this.text("Развернуть всё", "Expand all"), `modelsview:${d.expandAll ? "closed" : "open"}`)]] : []), [...(d.modelPage ? [b("‹", `modelpage:${d.modelPage - 1}`)] : []), ...(d.modelPage + 1 < pages ? [b("›", `modelpage:${d.modelPage + 1}`)] : []), back]]
     }
     if (d.page === "variants") {
-      d.variants = [...(d.editing ? [""] : []), ...(d.chosenModel?.variants || [])]
-      body = `<h2>Reasoning</h2><p><b>${escapeHtml(d.chosenModel?.name || (d.editing ? d.profile : d.launchProfile)?.model?.modelID || "")}</b></p><p>${d.editing ? this.text("Автовыбор наследует значение OpenCodez. Явный выбор сохраняется в профиле.", "Automatic inherits OpenCodez defaults. An explicit choice is saved in the profile.") : this.text("Выбери точный уровень для этой темы. Сохранённый профиль останется прежним.", "Choose the exact level for this topic. The saved profile stays unchanged.")}</p>`
-      rows = d.variants.map((v, i) => [b(v || this.text("Автовыбор", "Automatic"), `variant:${i}`)])
+      const preferred = astraReasoning(d.chosenModel)
+      const profile = d.editing ? d.profile : d.launchProfile
+      const note = !d.editing
+        ? this.text("Выбери уровень для этой темы. Сохранённый профиль останется прежним.", "Choose a level for this topic. The saved profile stays unchanged.")
+        : preferred.length
+          ? this.text("Выбранный уровень сохранится в профиле.", "The selected level is saved in the profile.")
+          : this.text("Автовыбор наследует значение OpenCodez. Явный выбор сохраняется в профиле.", "Automatic inherits OpenCodez defaults. An explicit choice is saved in the profile.")
+      d.variants = preferred.length ? preferred : [...(d.editing ? [""] : []), ...(d.chosenModel?.variants || [])]
+      body = `<h2>Reasoning</h2><p><b>${escapeHtml(d.chosenModel?.name || profile?.model?.modelID || "")}</b></p><p>${note}</p>`
+      rows = d.variants.map((v, i) => {
+        const label = v || this.text("Автовыбор", "Automatic")
+        const selected = preferred.length && v === profile?.model?.variant
+        const defaultLabel = preferred.length && v === astraDefaultVariant ? this.text(" · по умолчанию", " · default") : ""
+        return [b(`${selected ? "✓ " : ""}${label}${defaultLabel}`, `variant:${i}`)]
+      })
       rows.push([back])
     }
     if (d.page === "system") {

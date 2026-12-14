@@ -138,7 +138,7 @@ async function smokeWorkspacePreferences() {
     const backend = { server: () => ({}), request: async () => catalog, defaultNewSessionDirectory: () => "/workspace" }
     const settings = new UserSettings({ config: c, state, opencode: backend })
     await settings.initialize()
-    assert.deepEqual(Object.keys(c.promptProfiles).sort(), ["d4flash", "sol", "solm", "solx"])
+    assert.deepEqual(Object.keys(c.promptProfiles).sort(), ["d4flash", "gpt6", "gpt6m", "gpt6x", "sol", "solm", "solx"])
     await state.bindTopic({ serverID: "local", sessionID: "ses_workspace", topicId: 12, chatId: -1001, promptProfileName: "sol", promptProfile: structuredClone(c.promptProfiles.sol) })
     const snapshot = structuredClone(state.data.bindings)
     await settings.saveProfile("review", c.promptProfiles.sol)
@@ -244,7 +244,7 @@ async function smokeWorkspacePreferences() {
     await migrated.initialize()
     assert.ok(migrated.data.profiles.luna)
     assert.equal(migrated.data.profiles.solmax.model.modelID, "gpt-6.2-sol")
-    assert.equal(migrated.data.profiles.gpt6.model.modelID, "gpt-6.2-astra")
+    assert.equal(migrated.data.profiles.gpt6.model.modelID, "gpt-6.3-astra")
     assert.equal(migrated.data.profiles.terra.model.modelID, "gpt-6.1-terra")
     assert.equal(old.data.bindings[0].promptProfile.model.modelID, "gpt-6-luna")
     await migrated.deleteProfile("luna")

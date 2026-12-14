@@ -16,7 +16,7 @@ import { UserSettings } from "../src/user-settings.mjs"
 test("built-in prompt profiles use current models, variants, and System prompts", () => {
   const profiles = normalizePromptProfiles()
 
-  assert.deepEqual(Object.keys(profiles).sort(), ["d4flash", "sol", "solm", "solx"])
+  assert.deepEqual(Object.keys(profiles).sort(), ["d4flash", "gpt6", "gpt6m", "gpt6x", "sol", "solm", "solx"])
   assert.deepEqual(profiles.d4flash, {
     agent: "build",
     model: { providerID: "deepseek", modelID: "deepseek-flash", variant: "max" },
@@ -27,6 +27,13 @@ test("built-in prompt profiles use current models, variants, and System prompts"
       agent: "build",
       model: { providerID: "openai", modelID: "gpt-6.2-sol", variant },
       opencodezSystem: "codex_gpt_6_2_sol",
+    })
+  }
+  for (const [name, variant] of [["gpt6m", "medium"], ["gpt6", "high"], ["gpt6x", "xhigh"]]) {
+    assert.deepEqual(profiles[name], {
+      agent: "build",
+      model: { providerID: "openai", modelID: "gpt-6.3-astra", variant },
+      opencodezSystem: "builtin:codex_gpt_6_3_astra",
     })
   }
   assert.deepEqual(profileFromMessages([{ info: { role: "user", agent: "build", model: profiles.sol.model } }]), {
@@ -71,7 +78,7 @@ test("startup upgrades saved built-ins once and preserves custom profiles and to
   const settings = await start()
   assert.deepEqual(settings.data.profiles.sol, normalizePromptProfiles().sol)
   assert.equal(settings.config.defaultPrompt.model.modelID, "gpt-6.2-sol")
-  assert.deepEqual(settings.data.profiles.gpt6m, previous("gpt-6.2-astra", "medium", "codex_gpt_6_2_astra"))
+  assert.deepEqual(settings.data.profiles.gpt6m, normalizePromptProfiles().gpt6m)
   assert.deepEqual(settings.data.profiles.solm, solm)
   assert.deepEqual(settings.data.profiles.solx, solx)
   assert.deepEqual(settings.data.profiles.copy, sol)
@@ -85,6 +92,31 @@ test("startup upgrades saved built-ins once and preserves custom profiles and to
 
   await settings.saveProfile("sol", sol, "sol")
   assert.deepEqual((await start()).data.profiles.sol, sol)
+})
+
+test("v2 upgrades stock Astra profiles, retains archives, and respects private configured prompts", async (context) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "opencodebot-astra-"))
+  context.after(() => rm(dir, { recursive: true, force: true }))
+  const state = new StateStore(path.join(dir, "state.json"))
+  await state.load()
+  const stock = (variant) => ({ agent: "build", model: { providerID: "openai", modelID: "gpt-6.2-astra", variant }, opencodezSystem: "builtin:codex_gpt_6_2_astra" })
+  const custom = { ...stock("medium"), opencodezSystem: "file:review" }
+  const privateHigh = { ...normalizePromptProfiles().gpt6, opencodezSystem: "file:local-astra" }
+  await state.update((data) => {
+    data.preferences = { version: 2, profiles: { gpt6m: custom }, deletedProfiles: { gpt6: stock("high") }, defaultProfile: "gpt6m", recentProfiles: ["gpt6m"] }
+  })
+  const config = { promptProfiles: normalizePromptProfiles({ gpt6: privateHigh }), defaultPrompt: { serverID: "local" }, finalNotifications: { userIds: [1] } }
+  const settings = new UserSettings({ config, state })
+  await settings.initialize()
+  assert.equal(settings.data.version, 3)
+  assert.equal(settings.data.defaultProfile, "gpt6m")
+  assert.deepEqual(settings.data.profiles.gpt6m, custom)
+  assert.deepEqual(settings.data.profiles.gpt6x, normalizePromptProfiles().gpt6x)
+  assert.equal(settings.data.profiles.gpt6, undefined)
+  assert.deepEqual(settings.data.deletedProfiles.gpt6, privateHigh)
+  await settings.deleteProfile("gpt6x")
+  await settings.initialize()
+  assert.equal(settings.data.profiles.gpt6x, undefined)
 })
 
 test("launch System names resolve to catalog IDs while missing prompts remain blocked", async () => {
